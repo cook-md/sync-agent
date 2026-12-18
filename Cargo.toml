@@ -27,7 +27,7 @@ local-prod = []  # For testing production endpoints locally
 
 [dependencies]
 # Core functionality
-cooklang-sync-client = "0.6.0"
+cooklang-sync-client = "0.6.3"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7" }
 serde = { version = "1", features = ["derive"] }
@@ -38,7 +38,7 @@ auto-launch = "0.6"
 image = "0.25"
 
 # Database
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
 
 # Networking
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"] }
@@ -83,6 +83,7 @@ eframe = { version = "0.34", default-features = false, features = ["default_font
 
 [dev-dependencies]
 tempfile = "3"
+time = "0.3"
 tokio = { version = "1", features = ["full", "test-util"] }
 
 # Unix-specific
