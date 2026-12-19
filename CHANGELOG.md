@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.7](https://github.com/cook-md/sync-agent/compare/v0.11.6...v0.11.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* **sync:** keep photos of types an older sync client does not list ([#153](https://github.com/cook-md/sync-agent/issues/153)) ([095b390](https://github.com/cook-md/sync-agent/commit/095b390c2b660fabc90883892539c7824d698cfa))
+
 ## [0.11.6](https://github.com/cook-md/sync-agent/compare/v0.11.5...v0.11.6) (2026-11-26)
 
 
