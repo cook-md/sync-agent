@@ -27,6 +27,15 @@ pub enum SyncError {
     #[error("Sync requires a paid plan")]
     PaymentRequired,
 
+    /// The recipes folder can't be read, e.g. a network share that is not
+    /// mounted.
+    #[error("Recipes folder is not available: {0}")]
+    FolderUnavailable(String),
+
+    /// The recipes folder is there, but all the files synced from it are gone.
+    #[error("Recipes folder has lost its files: {0}")]
+    FolderEmptied(String),
+
     #[error("Invalid configuration: {0}")]
     InvalidConfiguration(String),
 

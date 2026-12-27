@@ -255,7 +255,7 @@ pub fn secondary_button(
             .color(palette.text_primary),
     )
     .fill(egui::Color32::TRANSPARENT)
-    .stroke(egui::Stroke::new(2.0, palette.border))
+    .stroke(egui::Stroke::new(2.0_f32, palette.border))
     .min_size(egui::vec2(sizing::BUTTON_MIN_WIDTH, sizing::BUTTON_HEIGHT))
     .corner_radius(sizing::BUTTON_ROUNDING);
 
@@ -295,7 +295,7 @@ pub fn status_indicator(
             if completed {
                 // White checkmark inside
                 let check_color = egui::Color32::WHITE;
-                let stroke = egui::Stroke::new(2.0, check_color);
+                let stroke = egui::Stroke::new(2.0_f32, check_color);
 
                 // Draw checkmark path
                 let check_start = center + egui::vec2(-4.0, 0.0);
@@ -312,7 +312,7 @@ pub fn status_indicator(
             painter.circle_stroke(
                 center,
                 radius - 1.0,
-                egui::Stroke::new(2.0, palette.brand_orange),
+                egui::Stroke::new(2.0_f32, palette.brand_orange),
             );
         }
     }
@@ -330,7 +330,7 @@ pub fn error_message(ui: &mut egui::Ui, message: &str, palette: &ColorPalette) {
         ui.add_space(left_offset);
         egui::Frame::new()
             .fill(palette.error.linear_multiply(0.1))
-            .stroke(egui::Stroke::new(1.0, palette.error))
+            .stroke(egui::Stroke::new(1.0_f32, palette.error))
             .corner_radius(sizing::INPUT_ROUNDING)
             .inner_margin(egui::Margin::same(spacing::MEDIUM as i8))
             .show(ui, |ui| {
