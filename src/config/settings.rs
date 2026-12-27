@@ -1,11 +1,15 @@
 use crate::config::constants;
 use crate::error::Result;
+use crate::sync::share::NetworkShare;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     pub recipes_dir: Option<PathBuf>,
+    /// The network share the recipes folder was last seen on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipes_share: Option<NetworkShare>,
     pub sync_interval_secs: u64,
     pub auto_start: bool,
     pub auto_update: bool,
@@ -41,6 +45,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             recipes_dir: None,
+            recipes_share: None,
             sync_interval_secs: 12,
             auto_start: true,
             auto_update: true,

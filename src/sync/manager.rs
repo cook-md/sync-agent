@@ -1,3 +1,4 @@
+use super::share::{NetworkShare, Reconnect, Reconnector};
 use super::status::{SyncState, SyncStatus};
 use super::status_listener::SyncManagerListener;
 use super::task_slot::SyncTaskSlot;
@@ -9,6 +10,7 @@ use cooklang_sync_client::{extract_uid_from_jwt, SyncContext};
 use log::{debug, error, info, warn};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime};
 use tokio::time::{interval, Duration, MissedTickBehavior};
 
 /// How long `stop()` waits for the sync task before giving up. Used on quit,
@@ -18,6 +20,8 @@ const STOP_GRACE: Duration = Duration::from_millis(1000);
 
 /// Shown in the tray while the recipes folder can't be read.
 const FOLDER_UNAVAILABLE: &str = "Recipes folder not found — waiting for it";
+/// Shown instead when the share it is on can't be connected without the user.
+const SHARE_NEEDS_PASSWORD: &str = "Open the recipes share in Finder and save its password";
 /// Shown in the tray while all synced files are gone from the recipes folder.
 const FOLDER_EMPTIED: &str = "Recipes folder is empty — sync is on hold";
 /// How often to look whether an emptied recipes folder has files again.
@@ -116,6 +120,7 @@ impl SyncManager {
             // A client runs for hours; don't make up for the ticks it missed.
             interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
             let mut waiting_for_folder = false;
+            let mut reconnector = Reconnector::default();
             let mut last_success = std::time::Instant::now();
             let mut consecutive_failures = 0;
 
@@ -177,12 +182,21 @@ impl SyncManager {
                             warn!("{e}. Sync starts when it is back.");
                             waiting_for_folder = true;
                         }
-                        state
-                            .lock()
-                            .unwrap()
-                            .set_error(FOLDER_UNAVAILABLE.to_string());
+                        let message = reconnect_share(&mut reconnector, &config, &recipes_dir);
+                        let mut state = state.lock().unwrap();
+                        if message == SHARE_NEEDS_PASSWORD
+                            && state.error_message.as_deref() != Some(message)
+                        {
+                            warn!(
+                                "Can't connect the network share: no saved password, or it \
+                                 was refused. Open the share in Finder and save the password."
+                            );
+                        }
+                        state.set_error(message.to_string());
                         break;
                     }
+                    reconnector.seen(Instant::now(), SystemTime::now());
+                    remember_share(&config, &recipes_dir);
                     if waiting_for_folder {
                         info!("Recipes folder is available again");
                         waiting_for_folder = false;
@@ -447,6 +461,40 @@ fn check_recipes_dir(recipes_dir: &Path) -> Result<()> {
         .map_err(|e| SyncError::FolderUnavailable(format!("{}: {e}", recipes_dir.display())))
 }
 
+/// Saves the address of the share the folder is on, to connect it later.
+fn remember_share(config: &Config, recipes_dir: &Path) {
+    let share = NetworkShare::of(recipes_dir);
+    if config.settings().lock().unwrap().recipes_share == share {
+        return;
+    }
+    if let Err(e) = config.update_settings(|s| s.recipes_share = share) {
+        warn!("Can't save the address of the recipes share: {e}");
+    }
+}
+
+/// Tries to connect the share a missing recipes folder is on. Returns the
+/// message for the tray.
+fn reconnect_share(
+    reconnector: &mut Reconnector,
+    config: &Config,
+    recipes_dir: &Path,
+) -> &'static str {
+    let share = config.settings().lock().unwrap().recipes_share.clone();
+    // If the mount point exists, the share is connected and only the folder is
+    // missing, or something else is in the way.
+    let Some(share) = share.filter(|s| s.holds(recipes_dir) && !s.mount_point.exists()) else {
+        return FOLDER_UNAVAILABLE;
+    };
+    match reconnector.poll(Instant::now(), SystemTime::now(), || share.mount()) {
+        Reconnect::Waiting => {}
+        Reconnect::Started => info!("Connecting the network share of the recipes folder"),
+        Reconnect::Connected => info!("The network share is connected"),
+        Reconnect::Failed(reason) => warn!("Can't connect the network share: {reason}"),
+        Reconnect::NeedsPassword => return SHARE_NEEDS_PASSWORD,
+    }
+    FOLDER_UNAVAILABLE
+}
+
 fn from_client_error(e: ClientError, recipes_dir: &Path) -> SyncError {
     match e {
         ClientError::Unauthorized => SyncError::AuthenticationRequired,
@@ -528,6 +576,73 @@ mod tests {
 
     fn io_error(path: &Path, kind: std::io::ErrorKind) -> ClientError {
         ClientError::from_io_error(path, std::io::Error::new(kind, "test"))
+    }
+
+    #[test]
+    fn the_address_is_forgotten_for_a_local_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::in_dir(dir.path());
+        let share = NetworkShare {
+            url: "smb://me@nas/media".into(),
+            mount_point: "/Volumes/media".into(),
+        };
+        config
+            .update_settings(|s| s.recipes_share = Some(share))
+            .unwrap();
+        remember_share(&config, dir.path());
+        let saved = crate::config::Settings::load(&config.paths().settings_file).unwrap();
+        assert_eq!(saved.recipes_share, None);
+    }
+
+    #[test]
+    fn a_missing_local_folder_connects_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::in_dir(dir.path());
+        let share = NetworkShare {
+            url: "smb://me@nas/media".into(),
+            mount_point: "/Volumes/cook-sync-no-such-share".into(),
+        };
+        config
+            .update_settings(|s| s.recipes_share = Some(share))
+            .unwrap();
+        let mut reconnector = Reconnector::default();
+        let missing = dir.path().join("gone");
+        let message = reconnect_share(&mut reconnector, &config, &missing);
+        assert_eq!(message, FOLDER_UNAVAILABLE);
+        assert!(!reconnector.is_running());
+    }
+
+    /// Needs a folder on a connected SMB share, whose password is saved in the
+    /// Keychain or which allows guests. The test disconnects the share:
+    /// `COOK_SYNC_TEST_SHARE=/Volumes/x/recipes cargo test --lib -- --ignored a_real_share`
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn a_real_share_is_connected_again() {
+        let recipes = PathBuf::from(std::env::var("COOK_SYNC_TEST_SHARE").unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::in_dir(dir.path());
+        assert!(check_recipes_dir(&recipes).is_ok(), "not connected");
+        remember_share(&config, &recipes);
+        let share = config.settings().lock().unwrap().recipes_share.clone();
+        let share = share.expect("no address found");
+
+        let unmounted = std::process::Command::new("/usr/sbin/diskutil")
+            .arg("unmount")
+            .arg(&share.mount_point)
+            .status()
+            .unwrap();
+        assert!(unmounted.success());
+        assert!(check_recipes_dir(&recipes).is_err(), "still connected");
+
+        let mut reconnector = Reconnector::default();
+        let start = Instant::now();
+        while check_recipes_dir(&recipes).is_err() {
+            assert!(start.elapsed() < Duration::from_secs(30), "gave up");
+            let message = reconnect_share(&mut reconnector, &config, &recipes);
+            assert_eq!(message, FOLDER_UNAVAILABLE);
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     #[test]

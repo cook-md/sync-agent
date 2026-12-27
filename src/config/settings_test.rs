@@ -199,3 +199,12 @@ fn test_settings_multiple_updates_to_welcome_shown() {
     settings.welcome_shown = true;
     assert!(settings.welcome_shown);
 }
+
+#[test]
+fn test_settings_from_before_shares_were_remembered() {
+    let mut json = serde_json::to_value(Settings::default()).unwrap();
+    assert!(json.get("recipes_share").is_none());
+    json["recipes_dir"] = "/Volumes/media/recipes".into();
+    let settings: Settings = serde_json::from_value(json).unwrap();
+    assert_eq!(settings.recipes_share, None);
+}

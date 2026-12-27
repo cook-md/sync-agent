@@ -24,6 +24,26 @@ impl Config {
         })
     }
 
+    /// A config that keeps its files in `dir`, away from the real ones.
+    #[cfg(test)]
+    pub fn in_dir(dir: &std::path::Path) -> Self {
+        let file = |name: &str| dir.join(name);
+        Config {
+            paths: AppPaths {
+                config_dir: dir.to_path_buf(),
+                data_dir: dir.to_path_buf(),
+                settings_file: file("settings.json"),
+                session_file: file("session.json"),
+                profile_file: file("profile.json"),
+                database_file: file("sync.db"),
+                updates_file: file("updates.json"),
+                log_file: file("cook-sync.log"),
+                pid_file: file("cook-sync.pid"),
+            },
+            settings: Arc::new(Mutex::new(Settings::default())),
+        }
+    }
+
     pub fn paths(&self) -> Arc<AppPaths> {
         Arc::new(self.paths.clone())
     }
