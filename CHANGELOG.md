@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.8](https://github.com/cook-md/sync-agent/compare/v0.11.7...v0.11.8) (2026-12-27)
+
+
+### Bug Fixes
+
+* Linux startup crash, and recipes deleted when a share disconnects ([12ffc5a](https://github.com/cook-md/sync-agent/commit/12ffc5ae919af1e6b55176c31fab3a9137535aa4))
+* **linux:** start again on desktops where 0.11.5 to 0.11.7 crashed ([4cb9f25](https://github.com/cook-md/sync-agent/commit/4cb9f25edf8ef6c02a5e5a41cfe5ca442a2de100))
+* **sync:** never delete recipes because a share or drive is disconnected ([5aae0b6](https://github.com/cook-md/sync-agent/commit/5aae0b6158b6380beb19eef1da1a4a8c238acfcc))
+
 ## [0.11.7](https://github.com/cook-md/sync-agent/compare/v0.11.6...v0.11.7) (2026-12-19)
 
 
