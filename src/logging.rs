@@ -78,12 +78,12 @@ pub fn init_logging(log_file_path: &Path) -> Result<()> {
         );
 
         // Write to stderr (console)
-        writeln!(buf, "{}", &formatted)?;
+        writeln!(buf, "{}", formatted)?;
 
         // Also write to log file if available
         if let Ok(mut guard) = LOG_FILE.lock() {
             if let Some(ref mut file) = *guard {
-                writeln!(file, "{}", &formatted).ok();
+                writeln!(file, "{}", formatted).ok();
                 file.flush().ok();
             }
         }

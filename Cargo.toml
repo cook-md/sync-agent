@@ -27,7 +27,7 @@ local-prod = []  # For testing production endpoints locally
 
 [dependencies]
 # Core functionality
-cooklang-sync-client = "0.6.3"
+cooklang-sync-client = "0.8.1"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7" }
 serde = { version = "1", features = ["derive"] }
@@ -38,7 +38,7 @@ auto-launch = "0.6"
 image = "0.25"
 
 # Database
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 # Networking
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"] }
@@ -102,7 +102,9 @@ winit = "0.30"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Linux uses ksni for system tray (no GTK event loop required)
-ksni = { version = "0.3", features = ["blocking"] }
+# Not its default `tokio` feature: that turns on `zbus/tokio` for dark-light too,
+# whose blocking calls then panic on the daemon's tokio threads (#155).
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3", features = ["winuser", "shellapi", "winbase", "wincon", "fileapi", "processenv", "handleapi", "winnt"] }

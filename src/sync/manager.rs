@@ -4,16 +4,24 @@ use super::task_slot::SyncTaskSlot;
 use crate::auth::AuthManager;
 use crate::config::Config;
 use crate::error::{Result, SyncError};
+use cooklang_sync_client::errors::SyncError as ClientError;
 use cooklang_sync_client::{extract_uid_from_jwt, SyncContext};
 use log::{debug, error, info, warn};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tokio::time::{interval, Duration};
+use tokio::time::{interval, Duration, MissedTickBehavior};
 
 /// How long `stop()` waits for the sync task before giving up. Used on quit,
 /// where the process exits shortly afterwards anyway. Anything that starts a
 /// new task goes through `SyncTaskSlot`, which always joins fully.
 const STOP_GRACE: Duration = Duration::from_millis(1000);
+
+/// Shown in the tray while the recipes folder can't be read.
+const FOLDER_UNAVAILABLE: &str = "Recipes folder not found — waiting for it";
+/// Shown in the tray while all synced files are gone from the recipes folder.
+const FOLDER_EMPTIED: &str = "Recipes folder is empty — sync is on hold";
+/// How often to look whether an emptied recipes folder has files again.
+const FOLDER_EMPTIED_RETRY: Duration = Duration::from_secs(60);
 
 pub struct SyncManager {
     auth: Arc<AuthManager>,
@@ -105,6 +113,9 @@ impl SyncManager {
         let sync_loop = async move {
             let interval_secs = config.settings().lock().unwrap().sync_interval_secs;
             let mut interval = interval(Duration::from_secs(interval_secs));
+            // A client runs for hours; don't make up for the ticks it missed.
+            interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let mut waiting_for_folder = false;
             let mut last_success = std::time::Instant::now();
             let mut consecutive_failures = 0;
 
@@ -159,6 +170,24 @@ impl SyncManager {
                         break;
                     }
 
+                    // A share may be mounted at any time: look again at every
+                    // tick, and log it once.
+                    if let Err(e) = check_recipes_dir(&recipes_dir) {
+                        if !waiting_for_folder {
+                            warn!("{e}. Sync starts when it is back.");
+                            waiting_for_folder = true;
+                        }
+                        state
+                            .lock()
+                            .unwrap()
+                            .set_error(FOLDER_UNAVAILABLE.to_string());
+                        break;
+                    }
+                    if waiting_for_folder {
+                        info!("Recipes folder is available again");
+                        waiting_for_folder = false;
+                    }
+
                     // Perform sync with cancellation support
                     let sync_result = perform_sync_with_context(
                         &auth,
@@ -178,6 +207,25 @@ impl SyncManager {
                         }
                         Err(e) => {
                             error!("Sync failed: {e}");
+
+                            // The next round finds out whether it is back.
+                            if matches!(e, SyncError::FolderUnavailable(_)) {
+                                break;
+                            }
+
+                            if matches!(e, SyncError::FolderEmptied(_)) {
+                                warn!(
+                                    "Nothing was deleted from cook.md. If a share or drive is \
+                                     not connected, connect it. If you deleted all recipes, \
+                                     add a file or a folder for that to sync."
+                                );
+                                state.lock().unwrap().set_error(FOLDER_EMPTIED.to_string());
+                                tokio::select! {
+                                    _ = tokio::time::sleep(FOLDER_EMPTIED_RETRY) => {},
+                                    _ = token.cancelled() => {},
+                                }
+                                break;
+                            }
 
                             // Check if error is retriable
                             let is_retriable =
@@ -393,6 +441,31 @@ pub(crate) fn remove_registry_files(db_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn check_recipes_dir(recipes_dir: &Path) -> Result<()> {
+    std::fs::read_dir(recipes_dir)
+        .map(|_| ())
+        .map_err(|e| SyncError::FolderUnavailable(format!("{}: {e}", recipes_dir.display())))
+}
+
+fn from_client_error(e: ClientError, recipes_dir: &Path) -> SyncError {
+    match e {
+        ClientError::Unauthorized => SyncError::AuthenticationRequired,
+        ClientError::PaymentRequired => SyncError::PaymentRequired,
+        ClientError::ConnectionInitError(err) => {
+            SyncError::Other(format!("Connection error: {err}"))
+        }
+        // About the folder itself, not a file in it: it can't be read, or the
+        // client found nothing in it.
+        ClientError::IoError { path, source } if Path::new(&path) == recipes_dir => {
+            match check_recipes_dir(recipes_dir) {
+                Err(unavailable) => unavailable,
+                Ok(()) => SyncError::FolderEmptied(format!("{path}: {source}")),
+            }
+        }
+        _ => SyncError::Other(format!("Sync failed: {e:?}")),
+    }
+}
+
 async fn perform_sync_with_context(
     auth: &AuthManager,
     config: &Config,
@@ -428,14 +501,7 @@ async fn perform_sync_with_context(
         false, // both download and upload
     )
     .await
-    .map_err(|e| match e {
-        cooklang_sync_client::errors::SyncError::Unauthorized => SyncError::AuthenticationRequired,
-        cooklang_sync_client::errors::SyncError::PaymentRequired => SyncError::PaymentRequired,
-        cooklang_sync_client::errors::SyncError::ConnectionInitError(err) => {
-            SyncError::Other(format!("Connection error: {err}"))
-        }
-        _ => SyncError::Other(format!("Sync failed: {e:?}")),
-    })?;
+    .map_err(|e| from_client_error(e, recipes_dir))?;
 
     info!("Sync completed successfully");
 
@@ -458,6 +524,48 @@ mod tests {
 
         // Test max delay cap
         assert!(policy.calculate_delay(10) <= policy.max_delay);
+    }
+
+    fn io_error(path: &Path, kind: std::io::ErrorKind) -> ClientError {
+        ClientError::from_io_error(path, std::io::Error::new(kind, "test"))
+    }
+
+    #[test]
+    fn a_missing_recipes_folder_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(check_recipes_dir(dir.path()).is_ok());
+
+        let missing = dir.path().join("share");
+        let err = check_recipes_dir(&missing).unwrap_err();
+        assert!(matches!(err, SyncError::FolderUnavailable(_)), "{err:?}");
+        assert!(err.to_string().contains("share"), "{err}");
+    }
+
+    #[test]
+    fn a_folder_lost_while_syncing_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("share");
+        let err = from_client_error(io_error(&missing, std::io::ErrorKind::NotFound), &missing);
+        assert!(matches!(err, SyncError::FolderUnavailable(_)), "{err:?}");
+    }
+
+    #[test]
+    fn a_folder_that_lost_its_files_is_emptied() {
+        // What the client reports for a mountpoint with nothing mounted.
+        let dir = tempfile::tempdir().unwrap();
+        let err = from_client_error(
+            io_error(dir.path(), std::io::ErrorKind::NotFound),
+            dir.path(),
+        );
+        assert!(matches!(err, SyncError::FolderEmptied(_)), "{err:?}");
+    }
+
+    #[test]
+    fn an_error_about_one_file_is_not_about_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.cook");
+        let err = from_client_error(io_error(&file, std::io::ErrorKind::NotFound), dir.path());
+        assert!(matches!(err, SyncError::Other(_)), "{err:?}");
     }
 
     #[test]

@@ -327,7 +327,7 @@ fn render_directory_picker(
             ui.painter().rect_stroke(
                 rect,
                 sizing::BUTTON_ROUNDING,
-                egui::Stroke::new(1.0, palette.border_dashed),
+                egui::Stroke::new(1.0_f32, palette.border_dashed),
                 egui::StrokeKind::Middle,
             );
 
@@ -409,7 +409,7 @@ fn render_directory_selected(
     ui.horizontal(|ui| {
         ui.add_space(left_offset);
         let button_response = egui::Frame::new()
-            .stroke(egui::Stroke::new(1.0, palette.border_dashed))
+            .stroke(egui::Stroke::new(1.0_f32, palette.border_dashed))
             .corner_radius(sizing::BUTTON_ROUNDING)
             .inner_margin(egui::Margin::symmetric(
                 spacing::SMALL as i8,
@@ -526,7 +526,7 @@ fn render_custom_checkbox(ui: &mut egui::Ui, checked: &mut bool, palette: &Color
 
             // White checkmark
             let check_color = egui::Color32::WHITE;
-            let stroke = egui::Stroke::new(2.0, check_color);
+            let stroke = egui::Stroke::new(2.0_f32, check_color);
 
             let check_start = center + egui::vec2(-4.0, 0.0);
             let check_mid = center + egui::vec2(-1.0, 3.0);
@@ -539,7 +539,7 @@ fn render_custom_checkbox(ui: &mut egui::Ui, checked: &mut bool, palette: &Color
             painter.rect_stroke(
                 rect_inset,
                 rounding,
-                egui::Stroke::new(1.5, palette.border_dashed),
+                egui::Stroke::new(1.5_f32, palette.border_dashed),
                 egui::StrokeKind::Middle,
             );
         }
@@ -554,7 +554,7 @@ fn render_divider(ui: &mut egui::Ui, palette: &ColorPalette) {
     let start = egui::pos2(rect.left(), y);
     let end = egui::pos2(rect.right(), y);
 
-    painter.line_segment([start, end], egui::Stroke::new(1.0, palette.border));
+    painter.line_segment([start, end], egui::Stroke::new(1.0_f32, palette.border));
 
     // Reserve the space
     ui.allocate_space(egui::vec2(rect.width(), 1.0));
