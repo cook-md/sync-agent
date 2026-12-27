@@ -1,5 +1,6 @@
 pub mod error_display;
 pub mod manager;
+pub mod share;
 pub mod status;
 pub mod status_listener;
 pub mod task_slot;
