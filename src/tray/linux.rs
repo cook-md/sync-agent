@@ -523,16 +523,21 @@ impl SystemTray {
         let tray = CookSyncTray::new(Arc::clone(&self.state));
 
         // Spawn the tray service; the handle signals ksni of menu updates
-        let handle = ksni::blocking::TrayMethods::spawn(tray)
-            .map_err(|e| SyncError::Tray(format!("Failed to start ksni tray service: {e}")))?;
+        // Without a tray host yet, e.g. early at login, the icon shows up
+        // when one appears.
+        match ksni::blocking::TrayMethods::assume_sni_available(tray, true).spawn() {
+            Ok(handle) => {
+                info!("ksni tray service started");
 
-        info!("ksni tray service started");
+                // Start background status updater (passes handle to signal ksni of changes)
+                self.start_status_updater(handle);
 
-        // Start background status updater (passes handle to signal ksni of changes)
-        self.start_status_updater(handle);
-
-        // Start theme watcher
-        self.start_theme_watcher();
+                // Start theme watcher
+                self.start_theme_watcher();
+            }
+            // Sync does not need the icon.
+            Err(e) => error!("No tray icon, syncing without it: {e}"),
+        }
 
         // Block forever (the tray runs in background via D-Bus)
         loop {
@@ -647,11 +652,8 @@ impl SystemTray {
 /// Convert RGBA pixel data to ARGB format (required by StatusNotifierItem D-Bus spec).
 fn rgba_to_argb(rgba: Vec<u8>) -> Vec<u8> {
     let mut argb = Vec::with_capacity(rgba.len());
-    for pixel in rgba.chunks_exact(4) {
-        argb.push(pixel[3]); // A
-        argb.push(pixel[0]); // R
-        argb.push(pixel[1]); // G
-        argb.push(pixel[2]); // B
+    for &[r, g, b, a] in rgba.as_chunks::<4>().0 {
+        argb.extend([a, r, g, b]);
     }
     argb
 }

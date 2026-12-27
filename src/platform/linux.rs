@@ -790,3 +790,14 @@ fn try_gsettings_gtk_theme() -> Option<bool> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    /// The daemon and the welcome screen call this on a tokio thread. If any
+    /// dependency turns on zbus's `tokio` feature, it panics there: that is how
+    /// 0.11.5 to 0.11.7 failed to start (#155).
+    #[tokio::test]
+    async fn dark_light_can_be_asked_from_a_tokio_thread() {
+        let _ = dark_light::detect();
+    }
+}
